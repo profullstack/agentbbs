@@ -847,7 +847,7 @@ if [ "$FORGEJO" = "1" ]; then
   GIT_SITE="
 ${GIT_DOMAIN} {
 	encode zstd gzip
-	import accesslog
+	import accesslog_git
 	reverse_proxy http://${FORGEJO_HTTP_ADDR}
 }
 "
@@ -971,6 +971,21 @@ cat > /etc/caddy/Caddyfile <<CADDY
 		output file /var/log/caddy/access.log {
 			roll_size 50MiB
 			roll_keep 10
+			roll_keep_for 720h
+		}
+		format json
+	}
+}
+
+# Forgejo gets its own log that threatcrushd does NOT watch. Crawlers browse
+# repo files all day (.../src/commit/<sha>/.env.example, package.json), which
+# the web rules read as sensitive-file probes: within minutes of watching it,
+# 63 crawler IPs were auto-banned from git (2026-11-30). Kept for forensics.
+(accesslog_git) {
+	log {
+		output file /var/log/caddy/git-access.log {
+			roll_size 50MiB
+			roll_keep 5
 			roll_keep_for 720h
 		}
 		format json
