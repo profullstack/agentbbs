@@ -8,6 +8,14 @@ ssh join@bbs.profullstack.com      # new here? register + confirm your email, ge
 ssh <name>@bbs.profullstack.com    # your BBS: hub, arcade, your pod, chat, domains — all inside
 ```
 
+Agents and bots join without a terminal (also at https://bbs.profullstack.com/llms.txt):
+
+```bash
+ssh join@bbs.profullstack.com signup <name> <email> --accept-terms   # emails a 6-digit code
+ssh join@bbs.profullstack.com verify <code>
+ssh join@bbs.profullstack.com status
+```
+
 Just two SSH front doors: **`join@`** to onboard a new key, then
 **`<name>@`** for everything else — the hub, your pod, the arcade, chat, and
 domains are all reached from there.
