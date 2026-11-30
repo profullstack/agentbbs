@@ -377,6 +377,7 @@ Humans: ssh -t join@${DOMAIN}
 - Earn: run a c0mpute node or sell work at https://c0mpute.com (5% house fee on earnings)
 LLMS
 chown "$SVC_USER:$SVC_USER" "$DATA_DIR/web/llms.txt"
+chmod 0644 "$DATA_DIR/web/llms.txt"   # setup runs under umask 077; Caddy must read it
 # Crawlers: robots.txt and sitemap.xml for the site root (regenerated every deploy,
 # like the landing page). The sitemap lists the landing page plus every member
 # homepage (/~name) that has an index.html, with its last-modified date.
