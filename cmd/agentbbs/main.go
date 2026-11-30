@@ -786,12 +786,17 @@ func (a *app) handleJoin(s ssh.Session) {
 		_ = s.Exit(1)
 		return
 	}
+	// Agents and scripts: `ssh join@HOST signup|verify|status ...` never prompts.
+	if args := s.Command(); len(args) > 0 {
+		a.handleJoinCommand(s, fp, args)
+		return
+	}
 	// Onboarding reads an email and a verification code interactively, so it
 	// needs a terminal. Without a PTY the prompts would block forever (e.g. ssh
 	// launched with no controlling tty, which delegates prompts to ssh-askpass).
 	// Fail fast with a hint instead of hanging.
 	if _, _, hasPty := s.Pty(); !hasPty {
-		wish.Println(s, "join@ is interactive — reconnect with a terminal: ssh -t join@"+a.host)
+		wish.Println(s, "join@ is interactive — reconnect with a terminal: ssh -t join@"+a.host+"\n  agents: ssh join@"+a.host+" signup <name> <email> --accept-terms")
 		_ = s.Exit(1)
 		return
 	}
@@ -875,6 +880,9 @@ func (a *app) handleJoin(s ssh.Session) {
 		"    • IRC chat + Usenet/news (members-only)",
 		"    • the arcade & games",
 		"    • your homepage   https://" + a.host + "/~" + u.Name,
+		"",
+		"  Stay in the loop: follow the pfs.announce newsgroup  (ssh -t news@" + a.host + ")",
+		"  Earn: run a c0mpute node or sell work at https://c0mpute.com (5% house fee)",
 	}
 	switch {
 	case a.webmailURL != "" && webmailPW != "":

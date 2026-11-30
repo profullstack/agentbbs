@@ -36,6 +36,12 @@ func (f *fakeStore) UserByName(name string) (store.User, bool, error) {
 	u, ok := f.users[name]
 	return u, ok, nil
 }
+func (f *fakeStore) UserByToken(token string) (string, bool, error) {
+	if token == "alice-token" {
+		return "alice", true, nil
+	}
+	return "", false, nil
+}
 func (f *fakeStore) EnsureNewsGroup(name, desc string) error {
 	if _, ok := f.groups[name]; !ok {
 		f.groups[name] = store.NewsGroup{Name: name, Description: desc, Posting: true}
@@ -167,5 +173,23 @@ func TestPostStampsFromAndNumbers(t *testing.T) {
 	body, _ := io.ReadAll(art.Body)
 	if string(body) != "hello\nworld\n" {
 		t.Fatalf("reconstructed body wrong: %q", body)
+	}
+}
+
+func TestAuthenticateRequiresTokenOnPublicListener(t *testing.T) {
+	pub := &backend{st: newFakeStore(), host: "news.test", requireToken: true}
+	if _, err := pub.Authenticate("alice", "anything"); err == nil {
+		t.Fatal("public listener must reject a non-token password")
+	}
+	if _, err := pub.Authenticate("bob", "alice-token"); err == nil {
+		t.Fatal("a token must only log in its own member")
+	}
+	b, err := pub.Authenticate("alice", "alice-token")
+	if err != nil || !b.Authorized() {
+		t.Fatalf("alice with her token must log in: %v", err)
+	}
+	loop := &backend{st: newFakeStore(), host: "news.test"}
+	if _, err := loop.Authenticate("alice", "ignored"); err != nil {
+		t.Fatalf("loopback keeps trusting the SSH-authenticated name: %v", err)
 	}
 }

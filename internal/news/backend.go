@@ -30,6 +30,7 @@ import (
 // NewsStore is the slice of the store the NNTP backend needs.
 type NewsStore interface {
 	UserByName(name string) (store.User, bool, error)
+	UserByToken(token string) (string, bool, error)
 	EnsureNewsGroup(name, description string) error
 	NewsGroups() ([]store.NewsGroup, error)
 	NewsGroup(name string) (store.NewsGroup, bool, error)
@@ -45,6 +46,11 @@ type backend struct {
 	st   NewsStore
 	host string
 	user string // BBS member name; "" until authenticated
+	// requireToken makes AUTHINFO PASS a real credential: it must be an API
+	// token minted for that member (ssh join@HOST token). Set on the public
+	// NNTPS listener; the loopback listener behind the SSH-authenticated news@
+	// reader keeps trusting the name it is given.
+	requireToken bool
 }
 
 func (b *backend) authed() bool { return b.user != "" }
@@ -53,11 +59,18 @@ func (b *backend) authed() bool { return b.user != "" }
 func (b *backend) Authorized() bool { return b.authed() }
 
 // Authenticate approves a login iff the supplied user is an existing,
-// non-banned BBS member. The password is ignored (membership is the credential).
-func (b *backend) Authenticate(user, _ string) (nntpd.Backend, error) {
+// non-banned BBS member. On the public listener (requireToken) the password
+// must be an API token minted for that same member; on loopback it is ignored.
+func (b *backend) Authenticate(user, pass string) (nntpd.Backend, error) {
 	name := strings.ToLower(strings.TrimSpace(user))
 	if name == "" {
 		return nil, nntpd.ErrAuthRejected
+	}
+	if b.requireToken {
+		owner, ok, err := b.st.UserByToken(strings.TrimSpace(pass))
+		if err != nil || !ok || owner != name {
+			return nil, nntpd.ErrAuthRejected
+		}
 	}
 	u, ok, err := b.st.UserByName(name)
 	if err != nil {
@@ -66,7 +79,7 @@ func (b *backend) Authenticate(user, _ string) (nntpd.Backend, error) {
 	if !ok || u.Banned {
 		return nil, nntpd.ErrAuthRejected
 	}
-	return &backend{st: b.st, host: b.host, user: u.Name}, nil
+	return &backend{st: b.st, host: b.host, user: u.Name, requireToken: b.requireToken}, nil
 }
 
 // AllowPost reports whether POST is accepted: members only.
