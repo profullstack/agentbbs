@@ -613,6 +613,24 @@ func (a *app) sessionApps(s ssh.Session, su store.User, guest bool) []hub.Sessio
 		Cmd:         sessionExec{run: func() error { return a.pods.Attach(s, su.Name) }},
 	})
 
+	// c0mpute network — free-tier AI chat on open models (c0mpute.com). Runs
+	// in the member's pod (never on the host) under their own c0mpute account:
+	// the launcher signs them in on first use and the key persists in their
+	// pod home. Operators get the full `c0mpute tui` (chat, jobs, network,
+	// settings); members get `c0mpute chat`.
+	c0mputeMode, c0mputeDesc := "chat", "free AI chat on open models (sign in once, free tier)"
+	if !guest && auth.IsAdmin(su.Name) {
+		c0mputeMode, c0mputeDesc = "tui", "c0mpute TUI: chat, jobs, network, settings (operator)"
+	}
+	apps = append(apps, hub.SessionApp{
+		Title:       "Use c0mpute network",
+		Description: c0mputeDesc,
+		Locked:      podLock,
+		Cmd: sessionExec{run: func() error {
+			return a.pods.Exec(s, su.Name, []string{"/usr/local/bin/agentbbs-c0mpute", c0mputeMode})
+		}},
+	})
+
 	// IRC is members-only but accessed with an external client (or web) at
 	// irc.profullstack.com — not an in-BBS route — so it's not a hub menu item.
 

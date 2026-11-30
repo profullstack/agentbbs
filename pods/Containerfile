@@ -17,7 +17,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates curl gnupg \
+      ca-certificates curl gnupg unzip \
       git openssh-client \
       vim nano less ripgrep jq \
  && install -d -m 0755 /usr/share/keyrings \
@@ -32,11 +32,35 @@ RUN apt-get update \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/*
 
+# c0mpute network client (free-tier AI chat on open models): the `c0mpute`
+# binary plus `c0mpute tui` (bun + c0mpute-tui), from the signed release via
+# the official installer. Client only: --no-start means no worker, and the
+# peers (coinpay, infernet) and ffmpeg are skipped. Installed under
+# /opt/c0mpute (not $HOME, which is the member's volume) and linked onto PATH.
+# Each member signs in with their own c0mpute account; the key lands in their
+# persisted home, never in the image. The hub's "Use c0mpute network" entry
+# runs /usr/local/bin/agentbbs-c0mpute.
+COPY agentbbs-c0mpute /usr/local/bin/agentbbs-c0mpute
+RUN mkdir -p /opt/c0mpute \
+ && curl -fsSL https://c0mpute.com/install.sh -o /tmp/c0mpute-install.sh \
+ && HOME=/opt/c0mpute NO_STORAGE_RELOCATE=1 sh /tmp/c0mpute-install.sh \
+      --no-start --no-coinpay --no-infernet --no-transcode --no-exec </dev/null \
+ && rm -f /tmp/c0mpute-install.sh \
+ && ln -sf /opt/c0mpute/.c0mpute/bin/c0mpute /usr/local/bin/c0mpute \
+ && ln -sf /opt/c0mpute/.c0mpute/bin/c0mpute-tui /usr/local/bin/c0mpute-tui \
+ && ln -sf /opt/c0mpute/.bun/bin/bun /usr/local/bin/bun \
+ && chmod -R a+rX /opt/c0mpute \
+ && chmod 0755 /usr/local/bin/agentbbs-c0mpute \
+ && rm -rf /opt/c0mpute/.config /opt/c0mpute/.local/share \
+ && test -x /opt/c0mpute/.c0mpute/bin/c0mpute-tui \
+ && bun --version && c0mpute --version
+
 # A login hint so members know the AI tools are present and BYO-key.
 RUN printf '%s\n' \
   'AgentBBS pod — coding tools ready:' \
   '  claude   (Claude Code)  — export ANTHROPIC_API_KEY=... or run: claude' \
   '  codex    (OpenAI Codex) — export OPENAI_API_KEY=...    or run: codex' \
+  '  c0mpute  (c0mpute.com)  — free AI chat: c0mpute chat login, then c0mpute chat' \
   '  git push → git@git.profullstack.com (your BBS SSH key is your git key)' \
   > /etc/motd \
  && printf '[ -n "$PS1" ] && [ -r /etc/motd ] && cat /etc/motd\n' \
