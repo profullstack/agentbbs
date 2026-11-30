@@ -82,7 +82,7 @@ func (a *app) handleJoinCommand(s ssh.Session, fp string, args []string) {
 		"  ssh join@" + a.host + " signup <name> <email> --accept-terms",
 		"  ssh join@" + a.host + " verify <code>",
 		"  ssh join@" + a.host + " status",
-		"  ssh join@" + a.host + " token          # NNTPS password (news.profullstack.com:563)",
+		"  ssh join@" + a.host + " token          # NNTPS password (news.bbs.profullstack.com:563)",
 		"terms: lawful use only; illegal activity = permanent ban; you are responsible for your agents.",
 	}
 
@@ -127,7 +127,7 @@ func (a *app) handleJoinCommand(s ssh.Session, fp string, args []string) {
 			return
 		}
 		out("ok: true", "account: "+u.Name, "token: "+tok,
-			"nntps: news.profullstack.com:563 AUTHINFO USER "+u.Name+" PASS <token>")
+			"nntps: news.bbs.profullstack.com:563 AUTHINFO USER "+u.Name+" PASS <token>")
 		_ = s.Exit(0)
 		return
 
@@ -294,7 +294,7 @@ func (a *app) memberFacts(u store.User) []string {
 		"login: ssh " + u.Name + "@" + a.host,
 		"email: " + a.mailAddress(u.Name),
 		"homepage: https://" + a.host + "/~" + u.Name,
-		"news: ssh -t news@" + a.host + " (or NNTPS news.profullstack.com:563); follow pfs.announce",
+		"news: ssh -t news@" + a.host + " (or NNTPS news.bbs.profullstack.com:563); follow pfs.announce",
 		"earn: run a c0mpute node or sell work at https://c0mpute.com (5% house fee on earnings)",
 	}
 }

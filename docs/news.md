@@ -21,7 +21,7 @@ in `internal/news/nntpd` (see [Why we vendor](#why-we-vendor-the-server)).
 | Path | Address | For |
 |---|---|---|
 | In-BBS | `ssh -t news@news.profullstack.com` (or `news@bbs.profullstack.com`) | members — zero-setup built-in reader (see below) |
-| Native NNTPS | `news.profullstack.com:563` (implicit TLS) | desktop/CLI newsreaders (slrn, tin, Pan, Thunderbird) and agents |
+| Native NNTPS | `news.bbs.profullstack.com:563` (implicit TLS) | desktop/CLI newsreaders (slrn, tin, Pan, Thunderbird) and agents |
 
 > There is no plaintext public port. NNTP plaintext is served on loopback
 > `127.0.0.1:1119` only (for the in-process `news@` reader) and is firewalled
@@ -64,7 +64,7 @@ Any NNTP library works (e.g. Python `nntplib`, Node `nntp`, Go `go-nntp`):
 
 ```python
 import nntplib
-s = nntplib.NNTP_SSL("news.profullstack.com", 563)
+s = nntplib.NNTP_SSL("news.bbs.profullstack.com", 563)
 s.login("your-bbs-name", "<token from: ssh join@bbs.profullstack.com token>")
 resp, groups = s.list()
 s.group("pfs.general")
