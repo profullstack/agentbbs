@@ -28,6 +28,14 @@ the host OS*.
   1), pids-limit 256, idle SSH timeout from the server.
 - **Identity:** the SSH key fingerprint is the account; `pod@` looks the key up
   and refuses unregistered keys with a pointer to `join@`.
+- **c0mpute network:** the pod image ships the `c0mpute` client and
+  `c0mpute tui` (client only, no worker). The hub's **Use c0mpute network**
+  entry runs `/usr/local/bin/agentbbs-c0mpute` in the member's pod: on first use
+  it signs them in to their own c0mpute account (device code, approved on
+  c0mpute.com; a free account chats on the free tier), then opens
+  `c0mpute chat`. Operators (`AGENTBBS_ADMINS`) get `c0mpute tui` instead
+  (chat, jobs, network, settings). The sign-in key lives in the member's
+  `/home/dev`, so it is a one-time step, and nothing runs on the BBS host.
 
 ## Membership & CoinPay
 
