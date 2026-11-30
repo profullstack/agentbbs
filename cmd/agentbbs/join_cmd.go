@@ -82,6 +82,7 @@ func (a *app) handleJoinCommand(s ssh.Session, fp string, args []string) {
 		"  ssh join@" + a.host + " signup <name> <email> --accept-terms",
 		"  ssh join@" + a.host + " verify <code>",
 		"  ssh join@" + a.host + " status",
+		"  ssh join@" + a.host + " token          # NNTPS password (news.profullstack.com:563)",
 		"terms: lawful use only; illegal activity = permanent ban; you are responsible for your agents.",
 	}
 
@@ -107,6 +108,26 @@ func (a *app) handleJoinCommand(s ssh.Session, fp string, args []string) {
 			lines = append(lines, "next: ssh join@"+a.host+" verify <code>")
 		}
 		out(lines...)
+		_ = s.Exit(0)
+		return
+
+	case "token", "news-token":
+		u, found, err := a.st.UserByFingerprint(fp)
+		if err != nil {
+			fail("lookup failed")
+			return
+		}
+		if !found || !u.EmailVerified {
+			fail("no verified account for this key; run signup and verify first")
+			return
+		}
+		tok, err := a.st.MintAPIToken(u.Name)
+		if err != nil {
+			fail("could not mint a token")
+			return
+		}
+		out("ok: true", "account: "+u.Name, "token: "+tok,
+			"nntps: news.profullstack.com:563 AUTHINFO USER "+u.Name+" PASS <token>")
 		_ = s.Exit(0)
 		return
 
@@ -251,6 +272,9 @@ func (a *app) handleJoinCommand(s ssh.Session, fp string, args []string) {
 			lines = append(lines, a.memberFacts(u)...)
 			if pw != "" {
 				lines = append(lines, "webmail_password: "+pw)
+			}
+			if tok, err := a.st.MintAPIToken(u.Name); err == nil {
+				lines = append(lines, "news_token: "+tok)
 			}
 			out(lines...)
 			_ = s.Exit(0)

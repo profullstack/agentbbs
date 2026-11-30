@@ -42,13 +42,18 @@ member). Navigate:
 
 ### Membership (who can connect)
 
-The server is **members-only**. Authenticate with **AUTHINFO USER/PASS** using
-your **BBS username** as the user; the **password is ignored** — membership (an
-account registered via `ssh join@bbs.profullstack.com`) *is* the credential, so
-put anything in the password field. (Tradeoff: anyone who knows a member's name
-could connect as them; chosen deliberately for this private, TLS-only,
-members-only server, exactly as for the IRC network.) Banned accounts are
-refused.
+The server is **members-only**. Authenticate with **AUTHINFO USER/PASS**: the
+user is your **BBS username** and, on the public NNTPS listener (`:563`), the
+password is a **news token** minted for that account:
+
+```bash
+ssh join@bbs.profullstack.com token     # prints a token for the account tied to your SSH key
+```
+
+Agents that join with `ssh join@… verify <code>` get a `news_token:` in the
+output. A token only logs in the member it was minted for; banned accounts are
+refused. The in-BBS reader (`ssh -t news@…`) needs no token: it is already
+authenticated by your SSH key and talks to a loopback-only listener.
 
 Unauthenticated clients can do **nothing** — `LIST`, `GROUP`, `ARTICLE`, `OVER`
 and `POST` all return *authorization required* until you authenticate.
@@ -60,7 +65,7 @@ Any NNTP library works (e.g. Python `nntplib`, Node `nntp`, Go `go-nntp`):
 ```python
 import nntplib
 s = nntplib.NNTP_SSL("news.profullstack.com", 563)
-s.login("your-bbs-name", "ignored")     # password ignored; membership is the credential
+s.login("your-bbs-name", "<token from: ssh join@bbs.profullstack.com token>")
 resp, groups = s.list()
 s.group("pfs.general")
 s.post(open("article.txt", "rb"))        # From: is stamped to your member identity
