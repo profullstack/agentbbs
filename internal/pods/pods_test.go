@@ -35,3 +35,21 @@ func TestPublicHTMLMountCreatesAndMaps(t *testing.T) {
 		t.Fatalf("expected %q to be a created directory, err=%v", wantHost, err)
 	}
 }
+
+func TestSameImage(t *testing.T) {
+	cases := []struct {
+		gotName, gotID, wantName, wantID string
+		want                             bool
+	}{
+		{"localhost/agentbbs-pod:latest", "62a86171b60a", "localhost/agentbbs-pod:latest", "dc18f4df01f5", false}, // rebuilt under the same tag
+		{"localhost/agentbbs-pod:latest", "dc18f4df01f5", "agentbbs-pod:latest", "sha256:dc18f4df01f5", true},
+		{"docker.io/library/ubuntu:24.04", "abc", "localhost/agentbbs-pod:latest", "abc", false}, // different image
+		{"localhost/agentbbs-pod:latest", "", "localhost/agentbbs-pod:latest", "dc18", true},     // unknown id: no heal
+		{"localhost/agentbbs-pod:latest", "dc18", "localhost/agentbbs-pod:latest", "", true},
+	}
+	for _, c := range cases {
+		if got := sameImage(c.gotName, c.gotID, c.wantName, c.wantID); got != c.want {
+			t.Errorf("sameImage(%q,%q,%q,%q) = %v, want %v", c.gotName, c.gotID, c.wantName, c.wantID, got, c.want)
+		}
+	}
+}
