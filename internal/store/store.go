@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -403,7 +404,24 @@ func Open(path string) (Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := restrictFileMode(path); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &sqliteStore{db: db}, nil
+}
+
+// restrictFileMode makes the database and its WAL/SHM files owner-only.
+// SQLite creates them 0644, which let any account on the host (Caddy
+// included) read every member's email, DMs and login IPs (2026-11 incident).
+// SQLite gives later -wal/-shm files the main file's mode, so this sticks.
+func restrictFileMode(path string) error {
+	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		if err := os.Chmod(p, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("chmod %s: %w", p, err)
+		}
+	}
+	return nil
 }
 
 // migrate applies additive schema changes that must not fail on existing
