@@ -180,8 +180,9 @@ fj_ini_set actions    ENABLED             false    && FJ_INI_CHANGED=1
 fj_ini_set webhook    ALLOWED_HOST_LIST   external && FJ_INI_CHANGED=1
 fj_ini_set migrations ALLOW_LOCALNETWORKS false    && FJ_INI_CHANGED=1
 fj_ini_set security   DISABLE_GIT_HOOKS   true     && FJ_INI_CHANGED=1
+fj_ini_set repository DISABLE_DOWNLOAD_SOURCE_ARCHIVES true && FJ_INI_CHANGED=1
 if [ "$FJ_INI_CHANGED" = 1 ]; then
-  log "app.ini hardening applied (actions off, webhooks/migrations external-only, git hooks off)"
+  log "app.ini hardening applied (actions off, webhooks/migrations external-only, git hooks off, source archives off)"
 fi
 
 # ---- 3. branding: chovy's mark as logo + favicon -----------------------------
