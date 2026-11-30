@@ -21,6 +21,7 @@
 //
 //	agentbbs                              serve (default)
 //	agentbbs grant-pod NAME MONTHS        manually extend a pod subscription
+//	agentbbs add-key NAME PUBKEY|FP       let one more SSH key sign in as NAME
 //	agentbbs map-domain DOMAIN NAME       map a custom domain to a homepage
 //	agentbbs unmap-domain DOMAIN NAME     remove a custom-domain mapping
 //	agentbbs mint-token NAME             issue a WebSocket API token for NAME
@@ -169,6 +170,10 @@ func main() {
 	}
 	defer st.Close()
 
+	if len(os.Args) > 1 && os.Args[1] == "add-key" {
+		addKeyCmd(st, os.Args[2:])
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "grant-pod" {
 		grantPod(st, os.Args[2:])
 		return
@@ -2355,8 +2360,10 @@ func (a *app) handleFinger(s ssh.Session, username string) bool {
 	if err != nil || !found {
 		return false // unclaimed name → hub (claim flow)
 	}
-	if fp := auth.Fingerprint(s.PublicKey()); fp != "" && fp == u.PubKeyFP {
-		return false // it's them → hub
+	if fp := auth.Fingerprint(s.PublicKey()); fp != "" {
+		if ok, _ := a.st.UserHasKey(u.ID, fp); ok {
+			return false // it's them (primary or extra key) → hub
+		}
 	}
 
 	lastSeen := "never"
