@@ -245,6 +245,12 @@ cat > "$DATA_DIR/web/index.html" <<HTML
   hr { border: 0; border-top: 1px dashed var(--dim); margin: 2rem 0; }
   code { color: #ffd166; }
   footer { margin-top: 2.5rem; color: var(--dim); font-size: .85rem; }
+  .daily-game form { display: flex; flex-wrap: wrap; gap: .6rem; margin: .8rem 0 0; }
+  .daily-game input[type=email] { flex: 1 1 16rem; background: #000; color: var(--fg); border: 1px dashed var(--dim); padding: .45rem .6rem; font: inherit; }
+  .daily-game input[type=email]:focus { outline: none; border-style: solid; border-color: var(--fg); }
+  .daily-game button { background: var(--fg); color: #000; border: 0; padding: .45rem 1rem; font: inherit; font-weight: 600; cursor: pointer; }
+  .daily-game button:hover { background: #7dff9c; }
+  .daily-game .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 </style>
 
 <pre class="banner">
@@ -326,6 +332,20 @@ key — no passwords:</p>
 <pre class="cmds"><span># from your pod (or anywhere your BBS key is loaded):</span>
 <b>git clone git@${GIT_DOMAIN}:YOURNAME/repo.git</b>
 <span># your profile &amp; repos are public at</span> <b><a href="https://${GIT_DOMAIN}">${GIT_DOMAIN}/YOURNAME</a></b></pre>
+
+<!-- The daily game by email: a plain form posted to pit.world, which sends the
+     confirmation link and owns the games.pit.world list. Works without JS. -->
+<section class="daily-game" aria-labelledby="daily-game-title">
+<h2 id="daily-game-title">Get the daily game by email</h2>
+<p class="dim">One short game a day from <a href="https://pit.world/games">pit.world games</a>. We send a
+confirmation link first; every game email has a one-click unsubscribe.</p>
+<form action="https://pit.world/subscribe" method="post">
+<input type="email" name="email" placeholder="you@example.com" aria-label="Email address" autocomplete="email" maxlength="254" required>
+<input type="hidden" name="site" value="games.pit.world">
+<input class="hp" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
+<button type="submit">Send me the daily game</button>
+</form>
+</section>
 
 <hr>
 <!-- @profullstack/footer: this pre-rendered copy is what the ring verifier reads; embed.js swaps in the @latest template in the browser. -->
