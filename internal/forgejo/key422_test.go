@@ -12,6 +12,10 @@ import (
 func key422Server(t *testing.T, body string) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/users/alice" {
+			_, _ = w.Write([]byte(`{"id":1}`))
+			return
+		}
 		if r.Method == http.MethodGet {
 			_, _ = w.Write([]byte(`[]`))
 			return

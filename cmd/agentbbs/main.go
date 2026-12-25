@@ -519,6 +519,15 @@ func (a *app) teaHandler(s ssh.Session) (tea.Model, []tea.ProgramOption) {
 		var err error
 		su, found, err = a.st.UserByFingerprint(fp)
 		if err == nil && !found {
+			// Connecting creates the account, so the names join@ refuses must be
+			// refused here too. On 2026-12-22 `ssh agentgit-admin@` made a member
+			// with the Forgejo admin's name, and passwd@ then reset that admin.
+			if auth.IsReservedName(username) {
+				if _, taken, e := a.st.UserByName(username); e != nil || !taken {
+					wish.Fatalln(s, "that name is reserved. Pick another:  ssh join@"+a.host)
+					return nil, nil
+				}
+			}
 			su, err = a.st.EnsureUser(username, string(auth.KindFor(username)), fp)
 		}
 		if errors.Is(err, store.ErrInvalidUsername) {
@@ -1021,6 +1030,10 @@ func (a *app) verifyEmailInteractive(s ssh.Session, in *bufio.Reader, u *store.U
 			return false
 		}
 		if e := strings.TrimSpace(line); validEmail(e) {
+			if a.ownMailDomain(e) {
+				wish.Println(s, "  use an address outside this BBS — we can't verify you with our own mail.")
+				continue
+			}
 			email = e
 			break
 		}
@@ -1300,6 +1313,20 @@ func validEmail(e string) bool {
 		return false
 	}
 	return strings.Contains(e[at+1:], ".")
+}
+
+// ownMailDomain reports whether an address is on a mail domain this BBS itself
+// hands out. Such an address proves nothing about its owner: the mailbox comes
+// from the account being verified.
+func (a *app) ownMailDomain(email string) bool {
+	d := strings.ToLower(strings.TrimRight(email[strings.LastIndexByte(email, '@')+1:], "."))
+	for _, own := range []string{a.mailDomain, a.host} {
+		own = strings.ToLower(own)
+		if own != "" && (d == own || strings.HasSuffix(d, "."+own)) {
+			return true
+		}
+	}
+	return a.host != "" && d == "mail."+strings.ToLower(rootDomain(a.host))
 }
 
 // handleVerify consumes the email confirmation link.
@@ -2212,6 +2239,20 @@ func (a *app) handlePasswd(s ssh.Session) {
 	}
 	if u.Banned {
 		wish.Println(s, "this account is suspended.")
+		_ = s.Exit(1)
+		return
+	}
+
+	// Setting a password provisions the git account and the mailbox, so it is for
+	// verified members only. Without this an unverified signup could get a
+	// <name>@<mailDomain> mailbox here and receive its own signup code there.
+	if !u.EmailVerified {
+		wish.Println(s, "  verify your email first: ssh -t join@"+a.host)
+		_ = s.Exit(1)
+		return
+	}
+	if auth.IsReservedName(u.Name) {
+		wish.Println(s, "this account name is reserved; ask an operator.")
 		_ = s.Exit(1)
 		return
 	}

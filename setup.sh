@@ -60,7 +60,10 @@ IRC_NETWORK="${IRC_NETWORK:-ProfullstackBBS}"  # IRC network name shown to clien
 ERGO_DATA="${ERGO_DATA:-/var/lib/ergo}"  # Ergo state dir (ircd.db, tls/)
 FORGEJO="${FORGEJO:-1}"                  # set 0 to skip the AgentGit Forgejo backend (git.${DOMAIN#*.})
 GIT_DOMAIN="${GIT_DOMAIN:-git.${DOMAIN#*.}}"  # AgentGit host (default: git.<root-of-DOMAIN>, e.g. git.profullstack.com)
-FORGEJO_VERSION="${FORGEJO_VERSION:-11.0.15}"  # Forgejo release to install (latest 11.0.x LTS patch)
+FORGEJO_VERSION="${FORGEJO_VERSION:-15.0.15}"  # Forgejo release to install (latest 15.0.x LTS patch)
+# Published sha256 of that release; a version bump must update these too.
+FORGEJO_SHA256_AMD64="${FORGEJO_SHA256_AMD64:-aa6bd5f5705836f849205bf9784a57e6beb44320b6ba3f0cb7c6174ca7d64921}"
+FORGEJO_SHA256_ARM64="${FORGEJO_SHA256_ARM64:-f3b2e1c7a34166289f7f4f487eddb44821e08b49460ce53aac37843be40f044d}"
 MAIL_STACK="${MAIL_STACK:-1}"       # set 0 to skip the co-located Mailu mail stack (mail.${DOMAIN#*.}). NOT named MAIL: that is a reserved env var (the mail-spool path, e.g. /var/mail/root) which PAM sets under sudo, so a CI deploy inherited MAIL=/var/mail/root and silently dropped the mail Caddy route + §9e provisioning.
 MAIL_DOMAIN="${MAIL_DOMAIN:-mail.${DOMAIN#*.}}"  # mail host (default: mail.<root-of-DOMAIN>, e.g. mail.profullstack.com)
 FORGEJO_HTTP_ADDR="${FORGEJO_HTTP_ADDR:-127.0.0.1:3000}"  # Forgejo loopback HTTP (Caddy fronts it)
@@ -897,13 +900,28 @@ USER_LABEL_IDX=$(printf '%s' "$DOMAIN" | awk -F. '{print NF}')
 # AgentGit: front the loopback Forgejo backend at https://${GIT_DOMAIN}. Needs a
 # DNS A record git.<root> -> this host. Omitted when FORGEJO=0. Forgejo enforces
 # its own members-only access; agentbbs provisions the accounts (§9d).
+#
+# /api/internal is Forgejo's private API (git hooks -> server, over loopback).
+# Its manager/add-logger call writes log lines to any file, so whoever holds
+# INTERNAL_TOKEN can turn a git hook into a shell: that is how the 2026-12-23
+# break-in ran code here, through this proxy, with a token stolen in November.
+# The admin API and pages are for agentbbs on this host (or an SSH tunnel) only.
 GIT_SITE=""
 if [ "$FORGEJO" = "1" ]; then
   GIT_SITE="
 ${GIT_DOMAIN} {
 	encode zstd gzip
 	import accesslog_git
-	reverse_proxy http://${FORGEJO_HTTP_ADDR}
+	@internal path /api/internal /api/internal/*
+	respond @internal 404
+	@admin {
+		path /api/v1/admin /api/v1/admin/* /admin /admin/* /-/admin /-/admin/*
+		not remote_ip 127.0.0.0/8 ::1 $(hostname -I 2>/dev/null)
+	}
+	respond @admin 404
+	reverse_proxy http://${FORGEJO_HTTP_ADDR} {
+		header_up -X-Gitea-Internal-Auth
+	}
 }
 "
 fi
@@ -1382,8 +1400,15 @@ fi
 # in is the account agentbbs provisions for every verified member (free + paid)
 # using the admin token captured below. See logicsrc plugins/agentgit. FORGEJO=0
 # disables it.
+#
+# Emergency off switch: `touch /etc/agentbbs/forgejo.disabled` keeps it stopped
+# across deploys. During the 2026-12-24 incident Forgejo was stopped by hand and
+# the next dependency-bump deploy started it again, attacker accounts and all.
 FORGEJO_CONF=/etc/forgejo/app.ini
-if [ "$FORGEJO" = "1" ]; then
+if [ "$FORGEJO" = "1" ] && [ -e /etc/agentbbs/forgejo.disabled ]; then
+  warn "Forgejo is held off by /etc/agentbbs/forgejo.disabled; not touching it"
+  systemctl disable --now forgejo >/dev/null 2>&1 || true
+elif [ "$FORGEJO" = "1" ]; then
   log "installing Forgejo (AgentGit backend, ${GIT_DOMAIN})"
   id -u forgejo >/dev/null 2>&1 \
     || useradd --system --shell /usr/sbin/nologin --home-dir "$FORGEJO_DATA" --create-home forgejo
@@ -1392,8 +1417,8 @@ if [ "$FORGEJO" = "1" ]; then
 
   if [ ! -x /usr/local/bin/forgejo ] || ! /usr/local/bin/forgejo --version 2>/dev/null | grep -q "$FORGEJO_VERSION"; then
     case "$(uname -m)" in
-      x86_64|amd64)  FJ_ARCH=amd64 ;;
-      aarch64|arm64) FJ_ARCH=arm64 ;;
+      x86_64|amd64)  FJ_ARCH=amd64 ; FJ_SHA256="$FORGEJO_SHA256_AMD64" ;;
+      aarch64|arm64) FJ_ARCH=arm64 ; FJ_SHA256="$FORGEJO_SHA256_ARM64" ;;
       *)             FJ_ARCH="" ; warn "unknown arch $(uname -m) for Forgejo; skipping download" ;;
     esac
     if [ -n "$FJ_ARCH" ]; then
@@ -1405,13 +1430,14 @@ if [ "$FORGEJO" = "1" ]; then
       # legal on a running executable; the old inode lives until the restart.
       if curl -fsSL "https://codeberg.org/forgejo/forgejo/releases/download/v${FORGEJO_VERSION}/forgejo-${FORGEJO_VERSION}-linux-${FJ_ARCH}" \
            -o /usr/local/bin/forgejo.new \
+         && echo "${FJ_SHA256}  /usr/local/bin/forgejo.new" | sha256sum -c --quiet - \
          && chmod 0755 /usr/local/bin/forgejo.new \
          && /usr/local/bin/forgejo.new --version 2>/dev/null | grep -q "$FORGEJO_VERSION"; then
         mv -f /usr/local/bin/forgejo.new /usr/local/bin/forgejo
         log "forgejo ${FORGEJO_VERSION} installed"
       else
         rm -f /usr/local/bin/forgejo.new
-        warn "forgejo ${FORGEJO_VERSION} download failed — keeping the installed binary"
+        warn "forgejo ${FORGEJO_VERSION} download or checksum failed — keeping the installed binary"
       fi
     fi
   fi
@@ -1504,12 +1530,56 @@ FJ
     fj_ini_set migrations ALLOW_LOCALNETWORKS false    && FJ_INI_CHANGED=1
     fj_ini_set security   DISABLE_GIT_HOOKS   true     && FJ_INI_CHANGED=1
     fj_ini_set repository DISABLE_DOWNLOAD_SOURCE_ARCHIVES true && FJ_INI_CHANGED=1
+    # Only this host ever needs INTERNAL_TOKEN (hooks read it from app.ini), so a
+    # fresh one per deploy costs nothing and makes a leaked copy short-lived.
+    if FJ_NEW_TOKEN=$(/usr/local/bin/forgejo generate secret INTERNAL_TOKEN 2>/dev/null) && [ -n "$FJ_NEW_TOKEN" ]; then
+      fj_ini_set security INTERNAL_TOKEN "$FJ_NEW_TOKEN" || true
+    else
+      warn "could not rotate forgejo INTERNAL_TOKEN"
+    fi
+    # Readable, not writable, by the service it configures.
+    chown root:forgejo /etc/forgejo "$FORGEJO_CONF"
+    chmod 0750 /etc/forgejo; chmod 0640 "$FORGEJO_CONF"
     if [ "$FJ_INI_CHANGED" = 1 ]; then
       log "forgejo app.ini hardening applied (actions off, webhooks/migrations external-only, git hooks off, source archives off)"
     fi
   fi
 
+  # What the forgejo user may connect to: itself (hooks), local SMTP, DNS, and
+  # the public web for mirrors. Not Tor, databases, Mailu or any other service on
+  # this host, nor private networks. Loaded by the unit before every start.
+  cat > /usr/local/sbin/forgejo-egress <<FJFW
+#!/bin/sh
+# Generated by agentbbs setup. Outbound allowlist for the forgejo user.
+set -eu
+U=\$(id -u forgejo)
+nft -f - <<NFT
+table inet forgejo_egress
+delete table inet forgejo_egress
+table inet forgejo_egress {
+  chain out {
+    type filter hook output priority 0; policy accept;
+    meta skuid \$U jump forgejo
+  }
+  chain forgejo {
+    ct state established,related accept
+    udp dport 53 accept
+    tcp dport 53 accept
+    oifname "lo" tcp dport { 25, ${FORGEJO_HTTP_ADDR##*:} } accept
+    oifname "lo" counter reject
+    ip daddr { 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } counter reject
+    ip6 daddr { ::1, fc00::/7, fe80::/10 } counter reject
+    tcp dport { 80, 443 } accept
+    counter reject
+  }
+}
+NFT
+FJFW
+  chmod 0755 /usr/local/sbin/forgejo-egress
+
   log "installing forgejo.service"
+  # A masked unit is a symlink to /dev/null; writing through it would be lost.
+  if [ -L /etc/systemd/system/forgejo.service ]; then rm -f /etc/systemd/system/forgejo.service; fi
   cat > /etc/systemd/system/forgejo.service <<UNIT
 [Unit]
 Description=Forgejo (AgentGit backend — ${GIT_DOMAIN})
@@ -1521,6 +1591,7 @@ User=forgejo
 Group=forgejo
 WorkingDirectory=${FORGEJO_DATA}
 Environment=GITEA_WORK_DIR=${FORGEJO_DATA}
+ExecStartPre=+/usr/local/sbin/forgejo-egress
 ExecStart=/usr/local/bin/forgejo web --config ${FORGEJO_CONF} --work-path ${FORGEJO_DATA}
 Restart=always
 RestartSec=2
@@ -1528,7 +1599,19 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=${FORGEJO_DATA} /etc/forgejo
+PrivateDevices=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectKernelLogs=true
+ProtectProc=invisible
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0027
+ReadWritePaths=${FORGEJO_DATA}
 
 [Install]
 WantedBy=multi-user.target

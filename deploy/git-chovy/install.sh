@@ -32,7 +32,10 @@ set -euo pipefail
 
 GIT_DOMAIN="${GIT_DOMAIN:-git.chovy.com}"
 APP_NAME="${APP_NAME:-chovy git}"
-FORGEJO_VERSION="${FORGEJO_VERSION:-11.0.15}"   # same 11.0.x LTS pin as agentbbs setup.sh
+FORGEJO_VERSION="${FORGEJO_VERSION:-15.0.15}"   # same 15.0.x LTS pin as AgentGit
+# Published sha256 of that release; a version bump must update these too.
+FORGEJO_SHA256_AMD64="${FORGEJO_SHA256_AMD64:-aa6bd5f5705836f849205bf9784a57e6beb44320b6ba3f0cb7c6174ca7d64921}"
+FORGEJO_SHA256_ARM64="${FORGEJO_SHA256_ARM64:-f3b2e1c7a34166289f7f4f487eddb44821e08b49460ce53aac37843be40f044d}"
 FORGEJO_HTTP_ADDR="${FORGEJO_HTTP_ADDR:-127.0.0.1:3010}"
 FORGEJO_DATA="${FORGEJO_DATA:-/var/lib/forgejo}"
 FORGEJO_SSH_PORT="${FORGEJO_SSH_PORT:-2222}"   # host :22 stays OpenSSH (chovy's platform logs in there)
@@ -75,13 +78,15 @@ install -d -m 0750 -o forgejo -g forgejo \
 if [ ! -x /usr/local/bin/forgejo ] \
   || ! /usr/local/bin/forgejo --version 2>/dev/null | grep -qE "version ${FORGEJO_VERSION//./\\.}([+ ]|$)"; then
   case "$(uname -m)" in
-    x86_64|amd64)  FJ_ARCH=amd64 ;;
-    aarch64|arm64) FJ_ARCH=arm64 ;;
+    x86_64|amd64)  FJ_ARCH=amd64 ; FJ_SHA256="$FORGEJO_SHA256_AMD64" ;;
+    aarch64|arm64) FJ_ARCH=arm64 ; FJ_SHA256="$FORGEJO_SHA256_ARM64" ;;
     *) die "unknown arch $(uname -m)" ;;
   esac
   log "downloading forgejo ${FORGEJO_VERSION} (${FJ_ARCH})"
   curl -fsSL "https://codeberg.org/forgejo/forgejo/releases/download/v${FORGEJO_VERSION}/forgejo-${FORGEJO_VERSION}-linux-${FJ_ARCH}" \
     -o /usr/local/bin/forgejo.new
+  echo "${FJ_SHA256}  /usr/local/bin/forgejo.new" | sha256sum -c --quiet - \
+    || { rm -f /usr/local/bin/forgejo.new; die "forgejo ${FORGEJO_VERSION} checksum mismatch"; }
   chmod 0755 /usr/local/bin/forgejo.new
   mv -f /usr/local/bin/forgejo.new /usr/local/bin/forgejo
 fi
@@ -205,6 +210,13 @@ else
   warn "could not fetch $BRAND_ICON_URL; keeping whatever logo is already there"
 fi
 
+# ---- 3b. fresh INTERNAL_TOKEN every run, app.ini read-only to the service -----
+FJ_NEW_TOKEN=$(/usr/local/bin/forgejo generate secret INTERNAL_TOKEN)
+[ -n "$FJ_NEW_TOKEN" ] || die "could not generate INTERNAL_TOKEN"
+sed -i "s|^INTERNAL_TOKEN *=.*|INTERNAL_TOKEN = ${FJ_NEW_TOKEN}|" "$FORGEJO_CONF"
+chown root:forgejo /etc/forgejo "$FORGEJO_CONF"
+chmod 0750 /etc/forgejo; chmod 0640 "$FORGEJO_CONF"
+
 # ---- 4. systemd unit ---------------------------------------------------------
 cat > /etc/systemd/system/forgejo.service <<UNIT
 [Unit]
@@ -228,7 +240,19 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=${FORGEJO_DATA} /etc/forgejo
+PrivateDevices=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectKernelLogs=true
+ProtectProc=invisible
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0027
+ReadWritePaths=${FORGEJO_DATA}
 
 [Install]
 WantedBy=multi-user.target
@@ -288,6 +312,11 @@ server {
 
 	# git pushes over HTTPS and release/LFS uploads
 	client_max_body_size 512m;
+
+	# Forgejo's private API is for its own git hooks over loopback. With a leaked
+	# INTERNAL_TOKEN its manager/add-logger call is remote code execution
+	# (git.profullstack.com, 2026-12-23), so it never leaves this host.
+	location ~* ^/+api/+internal { return 404; }
 
 	location / {
 		proxy_pass http://${FORGEJO_HTTP_ADDR};
