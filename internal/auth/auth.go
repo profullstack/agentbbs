@@ -149,6 +149,11 @@ var systemReserved = map[string]bool{
 	"cdn": true, "static": true, "assets": true, "root": true, "abuse": true,
 	"postmaster": true, "webmaster": true, "support": true, "help": true,
 	"admin": true, "sysop": true, "bbs": true, "guest": true, "pod": true,
+	// Service accounts in the backends members are provisioned into.
+	"administrator": true, "agentbbs": true, "agentgit": true, "git": true,
+	"gitea": true, "forgejo": true, "mailu": true, "hostmaster": true,
+	"security": true, "noreply": true, "no-reply": true, "system": true,
+	"staff": true, "moderator": true,
 }
 
 // IsReservedName reports whether name is claimed by a route or infra label and
@@ -159,6 +164,10 @@ func IsReservedName(name string) bool {
 		TorURLNames[n] || TorIRCNames[n] || TorNames[n] || IRCNames[n] || NewsNames[n] ||
 		MailNames[n] || GopherNames[n] || FilesAdminNames[n] || MsgNames[n] || GameNames[n] ||
 		PasswdNames[n] || systemReserved[n] {
+		return true
+	}
+	// <service>-admin / admin-<x>: agentgit-admin is the Forgejo admin's login.
+	if strings.HasSuffix(n, "-admin") || strings.HasPrefix(n, "admin-") {
 		return true
 	}
 	return strings.HasPrefix(n, "video-") // video-<code> call routes

@@ -22,9 +22,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -132,7 +134,7 @@ func (c Config) EnsureUserReset(username, email string) (created bool, password 
 		"password":             pw,
 		"must_change_password": true,
 	})
-	status, resp, err := c.do(http.MethodPatch, "/admin/users/"+username, body)
+	status, resp, err := c.do(http.MethodPatch, "/admin/users/"+url.PathEscape(username), body)
 	if err != nil {
 		return false, "", err
 	}
@@ -164,7 +166,7 @@ func (c Config) SetPassword(username, password string) error {
 		"password":             password,
 		"must_change_password": false,
 	})
-	status, resp, err := c.do(http.MethodPatch, "/admin/users/"+username, body)
+	status, resp, err := c.do(http.MethodPatch, "/admin/users/"+url.PathEscape(username), body)
 	if err != nil {
 		return err
 	}
@@ -187,8 +189,12 @@ func (c Config) EnsureKey(username, title, pubKey string) (added bool, err error
 		return false, nil
 	}
 
+	if _, err := c.userExists(username); err != nil {
+		return false, err
+	}
+
 	// Skip if this key (ignoring the trailing comment) is already on the account.
-	if status, resp, e := c.do(http.MethodGet, "/users/"+username+"/keys", nil); e == nil && status == http.StatusOK {
+	if status, resp, e := c.do(http.MethodGet, "/users/"+url.PathEscape(username)+"/keys", nil); e == nil && status == http.StatusOK {
 		var keys []struct {
 			Key string `json:"key"`
 		}
@@ -203,7 +209,7 @@ func (c Config) EnsureKey(username, title, pubKey string) (added bool, err error
 	}
 
 	body, _ := json.Marshal(map[string]any{"title": title, "key": pubKey, "read_only": false})
-	status, resp, err := c.do(http.MethodPost, "/admin/users/"+username+"/keys", body)
+	status, resp, err := c.do(http.MethodPost, "/admin/users/"+url.PathEscape(username)+"/keys", body)
 	if err != nil {
 		return false, err
 	}
@@ -241,14 +247,29 @@ func keyMaterial(authorizedKey string) string {
 	return strings.TrimSpace(authorizedKey)
 }
 
-// userExists reports whether a Forgejo user with this name is present.
+// ErrProtected is returned for an account members must never be mapped to.
+var ErrProtected = errors.New("forgejo account is an administrator; refusing to manage it")
+
+// userExists reports whether a Forgejo user with this name is present. Every
+// write below goes through it, so a site admin (or a lookup too weak to say who
+// is one) is refused here: BBS names map 1:1 to Forgejo logins, and a member who
+// got the admin's name could otherwise reset the admin's password.
 func (c Config) userExists(username string) (bool, error) {
-	status, resp, err := c.do(http.MethodGet, "/users/"+username, nil)
+	status, resp, err := c.do(http.MethodGet, "/users/"+url.PathEscape(username), nil)
 	if err != nil {
 		return false, err
 	}
 	switch {
 	case status == http.StatusOK:
+		var u struct {
+			IsAdmin bool `json:"is_admin"`
+		}
+		if err := json.Unmarshal([]byte(resp), &u); err != nil {
+			return false, fmt.Errorf("forgejo lookup user %q: %w", username, err)
+		}
+		if u.IsAdmin {
+			return false, ErrProtected
+		}
 		return true, nil
 	case status == http.StatusNotFound:
 		return false, nil

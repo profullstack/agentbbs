@@ -2,6 +2,7 @@ package forgejo
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -235,6 +236,8 @@ func TestEnsureKeyAddsWhenMissing(t *testing.T) {
 	var posted map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/users/alice":
+			_, _ = w.Write([]byte(`{"id":1,"is_admin":false}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/users/alice/keys":
 			_, _ = w.Write([]byte(`[]`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/users/alice/keys":
@@ -266,6 +269,10 @@ func TestEnsureKeyIdempotentIgnoringComment(t *testing.T) {
 		if r.Method == http.MethodPost {
 			posted = true
 		}
+		if r.URL.Path == "/api/v1/users/alice" {
+			_, _ = w.Write([]byte(`{"id":1}`))
+			return
+		}
 		// Same key material, different comment — must be treated as already present.
 		_, _ = w.Write([]byte(`[{"key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITESTKEY different-comment"}]`))
 	}))
@@ -288,5 +295,30 @@ func TestEnsureKeyBlankIsNoOp(t *testing.T) {
 	c := Config{BaseURL: "https://git.example.com", Token: "t"}
 	if added, err := c.EnsureKey("alice", "agentbbs", "  "); err != nil || added {
 		t.Fatalf("blank key should be a silent no-op, got added=%v err=%v", added, err)
+	}
+}
+
+// A BBS member who gets the Forgejo admin's name must not be able to touch that
+// account (2026-12-22: passwd@ reset agentgit-admin for a stranger).
+func TestNeverManagesAdminAccounts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("wrote to an admin account: %s %s", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"id":1,"login":"root","is_admin":true}`))
+	}))
+	defer srv.Close()
+	c := Config{BaseURL: srv.URL, Token: "secret"}
+	if err := c.SetPassword("root", "x"); !errors.Is(err, ErrProtected) {
+		t.Errorf("SetPassword: %v", err)
+	}
+	if _, _, err := c.EnsureUser("root", "a@x.com"); !errors.Is(err, ErrProtected) {
+		t.Errorf("EnsureUser: %v", err)
+	}
+	if _, _, err := c.EnsureUserReset("root", "a@x.com"); !errors.Is(err, ErrProtected) {
+		t.Errorf("EnsureUserReset: %v", err)
+	}
+	if _, err := c.EnsureKey("root", "t", aliceKey); !errors.Is(err, ErrProtected) {
+		t.Errorf("EnsureKey: %v", err)
 	}
 }

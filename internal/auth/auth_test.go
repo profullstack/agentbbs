@@ -125,3 +125,11 @@ func TestFilesAdminNamesReserved(t *testing.T) {
 		}
 	}
 }
+
+func TestBackendServiceNamesAreReserved(t *testing.T) {
+	for _, n := range []string{"agentgit-admin", "AgentGit-Admin", "admin-x", "git", "forgejo", "irc"} {
+		if !IsReservedName(n) {
+			t.Errorf("IsReservedName(%q) = false, want true", n)
+		}
+	}
+}

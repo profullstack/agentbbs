@@ -156,6 +156,10 @@ func (a *app) handleJoinCommand(s ssh.Session, fp string, args []string) {
 			fail("invalid email")
 			return
 		}
+		if a.ownMailDomain(email) {
+			fail("use an address outside this BBS")
+			return
+		}
 		u, found, err := a.st.UserByFingerprint(fp)
 		if err != nil {
 			fail("lookup failed")
